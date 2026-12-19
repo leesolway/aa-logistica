@@ -9,6 +9,7 @@ esi = ESIClientProvider(
     ua_url="github.com/leesolway/aa-logistica",
     ua_version=version,
     operations=[
+        "GetUniverseStationsStationId",
         "GetUniverseStructuresStructureId",
     ],
 )

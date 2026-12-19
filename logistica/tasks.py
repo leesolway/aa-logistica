@@ -13,6 +13,41 @@ logger = get_extension_logger(__name__)
 REQ_SCOPE = "esi-universe.read_structures.v1"
 RESOLVE_BATCH_SIZE = 50
 
+# NPC station IDs live in this range; anything at or above it is a player structure.
+STATION_ID_MIN = 60000000
+STATION_ID_MAX = 64000000
+
+
+def _is_npc_station(location_id):
+    return STATION_ID_MIN <= location_id < STATION_ID_MAX
+
+
+def _resolve_station(location_id):
+    """Resolve an NPC station via the public stations endpoint (no token needed).
+
+    Returns the EveLocation on success, None if the system is unknown,
+    or raises HTTPError if ESI returned an error status.
+    """
+    station = providers.esi.client.Universe.GetUniverseStationsStationId(
+        station_id=location_id
+    ).result(use_etag=False)
+
+    system = MapSystem.objects.filter(system_id=station.system_id).first()
+    if system is None:
+        logger.error(
+            f"Logistica: Unknown system {station.system_id} for station {location_id} — is the map populated?"
+        )
+        return None
+
+    loc, _ = EveLocation.objects.get_or_create(
+        location_id=location_id,
+        defaults={"location_name": station.name, "system": system},
+    )
+    loc.location_name = station.name
+    loc.system = system
+    loc.save()
+    return loc
+
 
 def _resolve_structure(location_id, tokens):
     """Try to resolve a structure location using the provided token(s).
@@ -92,11 +127,14 @@ def resolve_contract_locations():
             continue
 
         try:
-            loc = _resolve_structure(location_id, tokens)
+            if _is_npc_station(location_id):
+                loc = _resolve_station(location_id)
+            else:
+                loc = _resolve_structure(location_id, tokens)
         except HTTPError as e:
             status = e.response.status_code if e.response is not None else None
             logger.warning(
-                f"Logistica: ESI returned HTTP {status} for structure {location_id} — skipping for this run"
+                f"Logistica: ESI returned HTTP {status} for location {location_id} — skipping for this run"
             )
             skipped_ids.add(location_id)
             failed += 1
@@ -112,7 +150,7 @@ def resolve_contract_locations():
             resolved += 1
         else:
             logger.warning(
-                f"Logistica: No token could resolve structure {location_id} — skipping for this run"
+                f"Logistica: Could not resolve location {location_id} — skipping for this run"
             )
             skipped_ids.add(location_id)
             failed += 1
