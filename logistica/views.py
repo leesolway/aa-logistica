@@ -204,9 +204,24 @@ def threshold_list(request):
             system_id = request.POST.get("solar_system")
             title = request.POST.get("title", "").strip()
             match_type = request.POST.get("match_type", ContractThreshold.MATCH_EXACT)
-            minimum_count = request.POST.get("minimum_count")
-            if system_id and title and minimum_count:
-                system = get_object_or_404(SolarSystem, pk=system_id)
+            minimum_count = request.POST.get("minimum_count", "").strip()
+            valid_match_types = {choice for choice, _ in ContractThreshold.MATCH_CHOICES}
+            system = (
+                SolarSystem.objects.filter(pk=int(system_id)).first()
+                if system_id and system_id.isdigit()
+                else None
+            )
+            if not (system_id and title and minimum_count):
+                messages.error(request, "All fields are required.")
+            elif not minimum_count.isdigit() or int(minimum_count) < 1:
+                messages.error(request, "Minimum count must be a whole number of 1 or more.")
+            elif len(title) > 255:
+                messages.error(request, "Title must be 255 characters or fewer.")
+            elif match_type not in valid_match_types:
+                messages.error(request, "Invalid match type.")
+            elif system is None:
+                messages.error(request, "Unknown solar system.")
+            else:
                 ContractThreshold.objects.create(
                     solar_system=system,
                     title=title,
@@ -214,8 +229,6 @@ def threshold_list(request):
                     minimum_count=int(minimum_count),
                 )
                 messages.success(request, f'Threshold added for "{title}".')
-            else:
-                messages.error(request, "All fields are required.")
 
         elif action == "delete":
             threshold_id = request.POST.get("threshold_id")
